@@ -15,6 +15,10 @@ Consumers pin the reusable workflows by major tag (`@v8`). A tag moves forward a
 - Limited the `code-quality-pnpm` workflow's pnpm store cache to GitHub-hosted runners, so that a self-hosted runner does not restore or save the store on every job. See [pnpm store cache](README.md#pnpm-store-cache).
 - Replaced corepack with `pnpm/setup` in the `code-quality-pnpm` workflow, so that a runner without Node.js installs pnpm; the pnpm version still follows each consumer's `packageManager` field, which must name pnpm 11 or later.
 
+### Bug fixes
+
+- Fixed the `code-quality-pnpm` workflow's workflow-linting step failing with `gzip: stdin: not in gzip format` when GitHub answered the actionlint download with an error page: The step now retries a server error and, when the download still fails, reports curl's HTTP error. The step supports X64 and ARM64 runners, and a self-hosted runner reuses an actionlint binary of the pinned version from its tool cache.
+
 ### Documentation
 
 - Documented that the `code-quality-pnpm` workflow runs `check-command`, `check-commands` entries, and `setup-command` as bash scripts, under which shell flags, and why event data must never be interpolated into them. See [Command inputs](README.md#command-inputs).
