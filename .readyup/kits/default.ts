@@ -89,7 +89,10 @@ export default defineRdyKit({
   minReadyupVersion: '0.38.0',
 });
 
-/** True if the caller supplies an explicit `node-version` input, which @v7 supersedes. The distinct `node-version-file` input stays valid at @v7 and does not match. */
+/**
+ * True if the caller supplies an explicit `node-version` input, which @v7 supersedes. The distinct
+ * `node-version-file` input stays valid at @v7 and does not match.
+ */
 export function callerDeclaresNodeVersionInput(content: string): boolean {
   return /node-version\s*:/.test(content);
 }

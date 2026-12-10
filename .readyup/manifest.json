@@ -21,7 +21,7 @@
       "esbuildVersion": "0.28.2",
       "inputs": [
         {
-          "hash": "21db7acf",
+          "hash": "50690334",
           "kind": "module",
           "path": "kits/default.ts"
         }
@@ -30,7 +30,7 @@
       "path": "kits/default.js",
       "readyupVersion": "0.47.3",
       "source": "kits/default.ts",
-      "sourceHash": "21db7acf",
+      "sourceHash": "50690334",
       "targetHash": "66150cda"
     }
   ]
