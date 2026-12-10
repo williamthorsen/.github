@@ -6,6 +6,18 @@ Organization-wide workflows and default templates.
 
 ## Reusable workflows
 
+### Versioning
+
+Each reusable workflow, `.github/workflows/{name}-workflow.yaml`, has its own pointer tag per major: `workflow/{name}-v{major}`. A caller pins the tag:
+
+```yaml
+uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
+```
+
+A pointer tag is mutable: It moves to the latest compatible commit as non-breaking changes land, so a caller receives them without changing its ref. A breaking change opens the next major's tag instead. Because each workflow has its own tag, a breaking change to one workflow leaves the callers of the others on their current major. [CHANGELOG.md](CHANGELOG.md) records each tag's changes, and [Releasing](docs/releasing.md) describes how a tag moves.
+
+The repo-wide `v8` tag is frozen at its commit for existing callers and is never moved again; see [Moving from v8 to the pointer tag](#moving-from-v8-to-the-pointer-tag).
+
 ### `code-quality-pnpm-workflow.yaml`
 
 Runs code quality and build checks for pnpm-based projects, on `ubuntu-latest` unless the caller names another runner (see [Runner](#runner)).
@@ -31,7 +43,7 @@ Minimal caller:
 ```yaml
 jobs:
   code-quality:
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       check-command: 'pnpm run ci'
 ```
@@ -43,7 +55,7 @@ Install an apt package before running checks (e.g., `ripgrep`):
 ```yaml
 jobs:
   code-quality:
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       check-command: 'pnpm run ci'
       setup-command: 'sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep'
@@ -56,7 +68,7 @@ Lint shell scripts and run shell tests (e.g., `shellcheck` and `shellspec`):
 ```yaml
 jobs:
   code-quality:
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       check-command: 'pnpm run ci'
       shellcheck-version: '0.11.0'
@@ -72,7 +84,7 @@ jobs:
       fail-fast: false
       matrix:
         node-version: ['22.13.0', '24.18.0']
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       node-version: ${{ matrix.node-version }}
       check-command: 'pnpm run ci'
@@ -85,7 +97,7 @@ Fan checks out across runners (see [Fanning checks out across runners](#fanning-
 ```yaml
 jobs:
   code-quality:
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       check-commands: >-
         [
@@ -97,7 +109,7 @@ jobs:
 
 #### Checking a caller
 
-This repository publishes a [readyup](https://www.npmjs.com/package/readyup) kit that checks a caller against the workflow's current major: whether it pins that major, and whether it has made the changes that each major requires. Each failing check prints its fix, which links to a migration guide when one covers the change.
+This repository publishes a [readyup](https://www.npmjs.com/package/readyup) kit that checks a caller against the workflow's current major: whether it pins that major's pointer tag, and whether it has made the changes that each major requires. Each failing check prints its fix, which links to a migration guide when one covers the change.
 
 ```shell
 pnpm dlx readyup run --from github:williamthorsen/.github
@@ -156,7 +168,7 @@ To choose the runner for one caller workflow, pass the `runs-on` input, which ov
 ```yaml
 jobs:
   code-quality:
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       check-command: 'pnpm run ci'
       runs-on: '["self-hosted", "linux"]'
@@ -212,7 +224,7 @@ concurrency:
 
 jobs:
   code-quality:
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       check-command: 'pnpm run ci'
 ```
@@ -267,8 +279,18 @@ The input is additive, so `v7` carries it without a tag bump.
 ```yaml
 jobs:
   code-quality:
-    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@v8
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
     with:
       check-command: 'pnpm run ci'
       lint-workflows: false
+```
+
+#### Moving from v8 to the pointer tag
+
+The repo-wide `v8` tag is frozen, so a caller pinned to it no longer receives fixes. `workflow/code-quality-pnpm-v8` started at the same commit, so the switch changes only the ref:
+
+```yaml
+jobs:
+  code-quality:
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
 ```
