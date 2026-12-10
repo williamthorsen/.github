@@ -1,11 +1,12 @@
 # .github
 
-Consumers pin the reusable workflows by major tag (`@v8`). A tag moves forward as non-breaking changes land, so a section grows after its tag is first cut; a breaking change opens the next tag instead. Entries marked 🚨 break consumers moving to that tag.
+Consumers pin each reusable workflow by its pointer tag (`@workflow/code-quality-pnpm-v8`), and each section here is named for one. A tag moves forward as non-breaking changes land, so a section grows after its tag is first cut; a breaking change opens the next tag instead. Entries marked 🚨 break consumers moving to that tag. The sections from `v7` down record the earlier repo-wide major tags.
 
-## v8
+## workflow/code-quality-pnpm-v8
 
 ### Features
 
+- Versioned each reusable workflow with its own pointer tag, `workflow/{name}-v{major}`. Callers now pin `@workflow/code-quality-pnpm-v8`, which started at `v8`'s commit; the repo-wide `v8` tag is frozen and no longer receives changes. See [Moving from v8 to the pointer tag](README.md#moving-from-v8-to-the-pointer-tag).
 - 🚨 Added actionlint to the `code-quality-pnpm` workflow, linting the caller's `.github/workflows` on every run; the `lint-workflows` input turns it off. See [Migrating from v7 to v8](README.md#migrating-from-v7-to-v8).
 - Added a `check-commands` input to the `code-quality-pnpm` workflow, running each entry as its own job on its own runner. `check-command` is now optional and keeps its single `Code quality` job. See [Fanning checks out across runners](README.md#fanning-checks-out-across-runners).
 - Added a readyup kit that checks a caller of the `code-quality-pnpm` workflow against the current major, run with `rdy run --from github:williamthorsen/.github`. See [Checking a caller](README.md#checking-a-caller).

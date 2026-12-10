@@ -2,3 +2,6 @@
 project:
   slug: _github
   ticket_ref_prefix: '#'
+  maturity: production
+  sensitivity: low
+  audience: public
