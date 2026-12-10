@@ -4,14 +4,15 @@ import {
   callerDeclaresNodeVersionInput,
   pinMeetsFloor,
   pinnedWorkflowMajor,
+  pinsPointerTagAtLeast,
   workflowHasWorkflowLevelConcurrency,
 } from '../.readyup/kits/default.ts';
 
 /**
  * Fixtures representing the code-quality workflow caller in each migration state the kit
  * distinguishes: behind at @v5, on @v6 with and without a concurrency block, on @v7 with and
- * without a leftover node-version input, at the @v8 target, and pinned to something the kit cannot
- * read as a major.
+ * without a leftover node-version input, at @v8, at the @workflow/code-quality-pnpm-v8 target, and
+ * pinned to something the kit cannot read as a major.
  */
 const V5_CALLER = `name: Code quality checks
 
@@ -88,6 +89,8 @@ jobs:
 
 const V8_CALLER = V7_CALLER.replace('@v7', '@v8');
 
+const V8_POINTER_CALLER = V7_CALLER.replace('@v7', '@workflow/code-quality-pnpm-v8');
+
 const V7_CALLER_WITH_VERSION_FILE = `${V7_CALLER}      node-version-file: .nvmrc\n`;
 
 const V7_PATCH_PINNED_CALLER = V7_CALLER.replace('@v7', '@v7.1.0');
@@ -113,6 +116,7 @@ describe(pinnedWorkflowMajor, () => {
     expect(pinnedWorkflowMajor(V6_CALLER_WITHOUT_CONCURRENCY)).toBe(6);
     expect(pinnedWorkflowMajor(V7_CALLER)).toBe(7);
     expect(pinnedWorkflowMajor(V8_CALLER)).toBe(8);
+    expect(pinnedWorkflowMajor(V8_POINTER_CALLER)).toBe(8);
   });
 
   it('reads the major from a patch-level tag, which pins the same workflow', () => {
@@ -125,6 +129,21 @@ describe(pinnedWorkflowMajor, () => {
 
   it('is undefined when the caller does not use the reusable workflow at all', () => {
     expect(pinnedWorkflowMajor(CALLER_WITHOUT_USES)).toBeUndefined();
+  });
+});
+
+describe(pinsPointerTagAtLeast, () => {
+  it('is true for the pointer tag at or above the major, so a pointer-tag caller meets the target', () => {
+    expect(pinsPointerTagAtLeast(V8_POINTER_CALLER, 8)).toBe(true);
+    expect(pinsPointerTagAtLeast(V8_POINTER_CALLER, 9)).toBe(false);
+  });
+
+  it('is false for the bare major tag, so a caller on the frozen @v8 is told to switch', () => {
+    expect(pinsPointerTagAtLeast(V8_CALLER, 8)).toBe(false);
+  });
+
+  it('is false for a SHA pin', () => {
+    expect(pinsPointerTagAtLeast(SHA_PINNED_CALLER, 8)).toBe(false);
   });
 });
 

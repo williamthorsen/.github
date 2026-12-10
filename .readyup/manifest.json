@@ -7,7 +7,7 @@
           "checklist": "code-quality",
           "checks": [
             "code-quality.yaml workflow exists",
-            "code-quality workflow references code-quality-pnpm-workflow.yaml@v8",
+            "code-quality workflow references code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8",
             "code-quality workflow declares a workflow-level concurrency block",
             "code-quality workflow does not reference pnpm-version",
             "code-quality workflow does not reference node-version",
@@ -21,7 +21,7 @@
       "esbuildVersion": "0.28.2",
       "inputs": [
         {
-          "hash": "8ea0b47c",
+          "hash": "21db7acf",
           "kind": "module",
           "path": "kits/default.ts"
         }
@@ -30,8 +30,8 @@
       "path": "kits/default.js",
       "readyupVersion": "0.47.3",
       "source": "kits/default.ts",
-      "sourceHash": "8ea0b47c",
-      "targetHash": "2ef01bad"
+      "sourceHash": "21db7acf",
+      "targetHash": "66150cda"
     }
   ]
 }

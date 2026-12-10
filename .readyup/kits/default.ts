@@ -25,7 +25,14 @@ const CODE_QUALITY_WORKFLOW = '.github/workflows/code-quality.yaml';
 // structural check declares the major that introduced it, so raising this constant does not silently
 // retire the earlier ones.
 const CODE_QUALITY_TARGET_MAJOR = 8;
-const CODE_QUALITY_TARGET_MIGRATION_URL = 'https://github.com/williamthorsen/.github#migrating-from-v7-to-v8';
+const CODE_QUALITY_TARGET_MIGRATION_URL = 'https://github.com/williamthorsen/.github#moving-from-v8-to-the-pointer-tag';
+
+// The pointer tag that publishes the target major.
+const CODE_QUALITY_TARGET_REF = `workflow/code-quality-pnpm-v${String(CODE_QUALITY_TARGET_MAJOR)}`;
+
+// The caller's `uses:` line for the reusable code-quality workflow, pinned by pointer tag or by bare major tag.
+const WORKFLOW_PIN_PATTERN =
+  /uses:\s*williamthorsen\/\.github\/\.github\/workflows\/code-quality-pnpm-workflow\.yaml@(?:workflow\/code-quality-pnpm-v(?<pointer>\d+)\b|v(?<bare>\d+))/;
 
 // Migration guides linked from the fix messages of checks that an earlier major introduced.
 const CODE_QUALITY_V6_MIGRATION_URL = 'https://github.com/williamthorsen/.github#migrating-from-v5-to-v6';
@@ -42,10 +49,10 @@ const codeQuality: RdyChecklist = {
       fix: 'Add .github/workflows/code-quality.yaml using the code-quality workflow template',
       checks: [
         {
-          name: `code-quality workflow references code-quality-pnpm-workflow.yaml@v${String(CODE_QUALITY_TARGET_MAJOR)}`,
+          name: `code-quality workflow references code-quality-pnpm-workflow.yaml@${CODE_QUALITY_TARGET_REF}`,
           severity: 'warn',
           check: workflowPinsTargetMajor,
-          fix: `Update code-quality.yaml to reference code-quality-pnpm-workflow.yaml@v${String(CODE_QUALITY_TARGET_MAJOR)} -- migration: ${CODE_QUALITY_TARGET_MIGRATION_URL}`,
+          fix: `Update code-quality.yaml to reference code-quality-pnpm-workflow.yaml@${CODE_QUALITY_TARGET_REF} -- migration: ${CODE_QUALITY_TARGET_MIGRATION_URL}`,
         },
         {
           name: 'code-quality workflow declares a workflow-level concurrency block',
@@ -96,16 +103,21 @@ export function pinMeetsFloor(pinned: number | undefined, floor: number): boolea
 }
 
 /**
- * The reusable code-quality workflow major the caller pins, or undefined when it pins nothing
- * recognizable: an absent `uses:` line, or a commit SHA. Undefined reads as "not yet at any major",
- * so an unrecognized pin fails the target check and skips every version-gated check rather than
- * asserting a migration is complete on evidence the kit does not have.
+ * The reusable code-quality workflow major the caller pins, by its pointer tag or by a bare major tag,
+ * or undefined when it pins nothing recognizable: an absent `uses:` line, or a commit SHA. Undefined
+ * reads as "not yet at any major", so an unrecognized pin fails the target check and skips every
+ * version-gated check rather than asserting a migration is complete on evidence the kit does not have.
  */
 export function pinnedWorkflowMajor(content: string): number | undefined {
-  const major = /uses:\s*williamthorsen\/\.github\/\.github\/workflows\/code-quality-pnpm-workflow\.yaml@v(\d+)/.exec(
-    content,
-  )?.[1];
+  const groups = WORKFLOW_PIN_PATTERN.exec(content)?.groups;
+  const major = groups?.['pointer'] ?? groups?.['bare'];
   return major === undefined ? undefined : Number(major);
+}
+
+/** True if the caller pins the reusable code-quality workflow by its pointer tag at `major` or later. */
+export function pinsPointerTagAtLeast(content: string, major: number): boolean {
+  const match = WORKFLOW_PIN_PATTERN.exec(content);
+  return match?.groups?.['pointer'] !== undefined && Number(match.groups['pointer']) >= major;
 }
 
 /** True if the workflow declares a workflow-level (top-level) concurrency block, distinct from a job-level one. */
@@ -117,7 +129,7 @@ export function workflowHasWorkflowLevelConcurrency(content: string): boolean {
 
 /** Describe the caller's pin for a skip reason, naming the major or the absence of a recognizable one. */
 function describePin(pinned: number | undefined): string {
-  return pinned === undefined ? 'no recognized workflow version' : `@v${String(pinned)}`;
+  return pinned === undefined ? 'no recognized workflow version' : `major ${String(pinned)}`;
 }
 
 /** Skip a check that a workflow major introduced until the caller pins that major or later. */
@@ -125,13 +137,13 @@ function skipUnlessWorkflowPinnedAtLeast(major: number): () => false | string {
   return () => {
     const pinned = pinnedWorkflowMajor(readFile(CODE_QUALITY_WORKFLOW) ?? '');
     if (pinMeetsFloor(pinned, major)) return false;
-    return `code-quality.yaml pins ${describePin(pinned)}; this requirement arrives at @v${String(major)}`;
+    return `code-quality.yaml pins ${describePin(pinned)}; this requirement arrives at major ${String(major)}`;
   };
 }
 
-/** Read the code-quality caller and report whether it pins the major the kit targets. */
+/** Read the code-quality caller and report whether it pins the target major's pointer tag. */
 function workflowPinsTargetMajor(): boolean {
-  return pinMeetsFloor(pinnedWorkflowMajor(readFile(CODE_QUALITY_WORKFLOW) ?? ''), CODE_QUALITY_TARGET_MAJOR);
+  return pinsPointerTagAtLeast(readFile(CODE_QUALITY_WORKFLOW) ?? '', CODE_QUALITY_TARGET_MAJOR);
 }
 
 // endregion | Helpers
