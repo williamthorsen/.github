@@ -1,0 +1,166 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: Delete Neon preview branch
+
+# Reusable workflow that deletes the Neon branch {branch-prefix}{head ref} that a preview integration created for a
+# pull request. Callers run it on pull_request: closed.
+
+on:
+  workflow_call:
+    inputs:
+      branch-prefix:
+        type: string
+        required: false
+        default: 'preview/'
+        description: |
+          Prefix of the Neon branch that belongs to the pull request; the branch's name is the prefix followed by the
+          pull request's head ref. Must not be empty.
+      project-id:
+        type: string
+        required: true
+        description: ID of the Neon project that contains the preview branch.
+      runs-on:
+        type: string
+        required: false
+        default: ''
+        description: |
+          Runner for the job: a JSON label ('"self-hosted"'), a JSON array of labels
+          ('["self-hosted", "linux"]'), a JSON runner-group object ('{"group": "ci"}'), or a bare
+          label (self-hosted).
+          Overrides the calling repository's CI_RUNS_ON variable, which takes the same forms.
+          Leave both unset to run on ubuntu-latest.
+    secrets:
+      neon-api-key:
+        required: true
+        description: Neon API key with access to the project.
+
+jobs:
+  delete-neon-preview-branch:
+    name: Delete Neon preview branch
+    # A value that opens with [, {, or " is JSON, as workflows that read CI_RUNS_ON with fromJSON
+    # alone require; any other is one label, which toJSON quotes so that fromJSON reads every form.
+    runs-on: ${{ fromJSON((startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '[') || startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '{') || startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '"')) && (inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest') || toJSON(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest')) }}
+    timeout-minutes: 5
+    permissions: {}
+
+    steps:
+      # Every value reaches the script through the environment, never through interpolation into it.
+      - name: Delete the Neon branch
+        id: delete
+        shell: bash
+        env:
+          BRANCH_PREFIX: ${{ inputs.branch-prefix }}
+          NEON_API_KEY: ${{ secrets.neon-api-key }}
+          NEON_API_URL: https://console.neon.tech/api/v2
+          NEON_PROJECT_ID: ${{ inputs.project-id }}
+          NEON_RETRY_ATTEMPTS: '5'
+          NEON_RETRY_DELAY_SECONDS: '3'
+        run: |
+          main() {
+            local tool
+            for tool in curl jq; do
+              command -v "$tool" >/dev/null || fail "$tool is not installed on the runner"
+            done
+
+            [ -n "${NEON_API_KEY:-}" ] ||
+              fail "The neon-api-key secret is empty. A pull request from a fork does not receive the caller's secrets."
+            [ -n "${NEON_PROJECT_ID:-}" ] || fail "The project-id input is empty"
+            [ -n "${BRANCH_PREFIX:-}" ] || fail "The branch-prefix input is empty, so the branch name is not confined to a prefix"
+            [ -n "${GITHUB_HEAD_REF:-}" ] ||
+              fail "GITHUB_HEAD_REF is empty; call this workflow from a pull_request event"
+
+            local branch_name="$BRANCH_PREFIX$GITHUB_HEAD_REF"
+
+            # The key reaches curl through a file that only this user can read, so that it stays out of argv.
+            header_file=$(mktemp "${RUNNER_TEMP:-/tmp}/neon-auth.XXXXXX")
+            trap 'rm -f "$header_file"' EXIT
+            printf 'Authorization: Bearer %s\n' "$NEON_API_KEY" >"$header_file"
+
+            local branches_path
+            branches_path="/projects/$(encode "$NEON_PROJECT_ID")/branches"
+
+            find_branches_named "$branches_path" "$branch_name"
+
+            local count
+            count=$(jq 'length' <<<"$matches")
+            if [ "$count" -eq 0 ]; then
+              echo "The Neon branch $branch_name does not exist; nothing to delete."
+              return 0
+            fi
+            [ "$count" -eq 1 ] || fail "The Neon project has $count branches named $branch_name; refusing to choose one"
+
+            local branch_id is_default is_protected name
+            branch_id=$(jq --raw-output '.[0].id' <<<"$matches")
+            name=$(jq --raw-output '.[0].name' <<<"$matches")
+            is_default=$(jq '.[0].default == true or .[0].primary == true' <<<"$matches")
+            is_protected=$(jq '.[0].protected == true' <<<"$matches")
+
+            [ "$is_default" = false ] || fail "$name is the Neon project's default branch; refusing to delete it"
+            [ "$is_protected" = false ] || fail "$name is a protected Neon branch; refusing to delete it"
+            [[ "$name" == "$BRANCH_PREFIX"* ]] || fail "$name does not start with $BRANCH_PREFIX; refusing to delete it"
+
+            neon_request DELETE "$branches_path/$(encode "$branch_id")"
+            case "$response_status" in
+              200 | 202) echo "Deleted the Neon branch $name ($branch_id)." ;;
+              404) echo "The Neon branch $name ($branch_id) no longer exists; nothing to delete." ;;
+              *) fail "Neon answered $response_status to the deletion of $name ($branch_id): ${response_body//$'\n'/ }" ;;
+            esac
+          }
+
+          # region | Helpers
+
+          # Prints a percent-encoded copy of the value for a URL path segment or query value.
+          encode() {
+            jq --null-input --raw-output --arg value "$1" '$value | @uri'
+          }
+
+          # Prints an error annotation and exits non-zero.
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          # Sets matches to a JSON array of the branches whose name equals the given name, following every page of
+          # the list. Neon's search matches partial names, so the exact match happens here.
+          find_branches_named() {
+            local branches_path="$1" branch_name="$2"
+            local cursor='' next page_matches query
+            matches='[]'
+            query="search=$(encode "$branch_name")"
+            while :; do
+              neon_request GET "$branches_path?$query${cursor:+&cursor=$(encode "$cursor")}"
+              [ "$response_status" = 200 ] ||
+                fail "Neon answered $response_status to the branch list: ${response_body//$'\n'/ }"
+              page_matches=$(jq --compact-output --arg name "$branch_name" \
+                '[.branches[]? | select(.name == $name)]' <<<"$response_body")
+              matches=$(jq --compact-output --null-input --argjson a "$matches" --argjson b "$page_matches" '$a + $b')
+              next=$(jq --raw-output '.pagination.next // empty' <<<"$response_body")
+              if [ -z "$next" ] || [ "$next" = "$cursor" ] ||
+                [ "$(jq '.branches | length' <<<"$response_body")" -eq 0 ]; then
+                break
+              fi
+              cursor=$next
+            done
+          }
+
+          # Sends a request to the Neon API and sets response_status and response_body, retrying while Neon reports
+          # the project as locked by another operation (423).
+          neon_request() {
+            local method="$1" path="$2" attempt=1 output
+            while :; do
+              output=$(curl --silent --show-error --request "$method" --header "@$header_file" \
+                --header 'Accept: application/json' --write-out '\n%{http_code}' "$NEON_API_URL$path") ||
+                fail "Could not reach the Neon API for $method $path"
+              response_status=${output##*$'\n'}
+              response_body=${output%$'\n'*}
+              if [ "$response_status" != 423 ] || [ "$attempt" -ge "$NEON_RETRY_ATTEMPTS" ]; then
+                return 0
+              fi
+              echo "Neon reports the project as locked; retrying in ${NEON_RETRY_DELAY_SECONDS}s ($attempt of $NEON_RETRY_ATTEMPTS)."
+              sleep "$NEON_RETRY_DELAY_SECONDS"
+              attempt=$((attempt + 1))
+            done
+          }
+
+          # endregion | Helpers
+
+          main

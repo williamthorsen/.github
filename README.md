@@ -294,3 +294,49 @@ jobs:
   code-quality:
     uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
 ```
+
+### `delete-neon-preview-branch-workflow.yaml`
+
+Deletes the Neon branch that a preview integration created for a pull request, once the pull request closes. The Vercel-managed Neon integration creates a branch `preview/<git branch>` for each preview deployment and deletes it only when Vercel's retention policy removes the branch's last deployment, weeks later; on Neon's free plan, which caps a project at 10 branches, those stale branches make new preview deployments fail.
+
+#### Inputs
+
+| Name            | Type     | Required | Default    | Description                                                                                                            |
+| --------------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `branch-prefix` | `string` | no       | `preview/` | Prefix of the Neon branch; the branch's name is the prefix followed by the pull request's head ref. Must not be empty. |
+| `project-id`    | `string` | yes      |            | ID of the Neon project that contains the preview branch.                                                               |
+| `runs-on`       | `string` | no       | `''`       | Runner for the job, in the forms that [Runner](#runner) describes. Overrides the `CI_RUNS_ON` variable.                |
+
+#### Secrets
+
+| Name           | Required | Description                              |
+| -------------- | -------- | ---------------------------------------- |
+| `neon-api-key` | yes      | Neon API key with access to the project. |
+
+#### Usage
+
+Run the workflow when a pull request closes, merged or not:
+
+```yaml
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  delete-neon-preview-branch:
+    uses: williamthorsen/.github/.github/workflows/delete-neon-preview-branch-workflow.yaml@workflow/delete-neon-preview-branch-v1
+    with:
+      project-id: 'your-neon-project-id'
+    secrets:
+      neon-api-key: ${{ secrets.NEON_API_KEY }}
+```
+
+The workflow looks the branch up by its exact name and deletes it through Neon's API:
+
+- A branch that does not exist is a success, so a pull request that never had a preview deployment passes.
+- The workflow fails without deleting anything when the matched branch is the project's default or protected branch, when more than one branch has the name, or when the prefix or the head ref is empty.
+- A pull request from a fork does not receive the caller's secrets, so the run fails on the missing key there.
+
+#### Runner
+
+The job runs on `ubuntu-latest` unless the `runs-on` input or the `CI_RUNS_ON` variable names another runner, as [Runner](#runner) describes for the code-quality workflow. The runner needs `bash`, `curl`, and `jq`.
