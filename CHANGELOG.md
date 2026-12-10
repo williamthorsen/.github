@@ -24,6 +24,12 @@ Consumers pin each reusable workflow by its pointer tag (`@workflow/code-quality
 
 - Documented that the `code-quality-pnpm` workflow runs `check-command`, `check-commands` entries, and `setup-command` as bash scripts, under which shell flags, and why event data must never be interpolated into them. See [Command inputs](README.md#command-inputs).
 
+## workflow/delete-neon-preview-branch-v1
+
+### Features
+
+- Added the `delete-neon-preview-branch` workflow, which deletes the Neon branch `{prefix}{head ref}` that a preview integration created when its pull request closes. A missing branch is a success, and the workflow refuses the project's default or protected branch. See [`delete-neon-preview-branch-workflow.yaml`](README.md#delete-neon-preview-branch-workflowyaml).
+
 ## v7
 
 ### Features
