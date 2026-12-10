@@ -17,6 +17,9 @@ import {
 const AUDIT_TAG = 'workflow/audit-v1';
 const THROUGH = 'abc1234';
 
+/** The temporary directory that each `readHolds` test writes its holds file into. */
+const holdsFixture = { directory: '' };
+
 describe(checkWorkflowPointerDrift, () => {
   it('reports a tag that has every commit touching its workflow as current', () => {
     const report = check(createFakeGit({ listPointerTags: () => [AUDIT_TAG] }));
@@ -145,24 +148,22 @@ describe(parseHolds, () => {
 });
 
 describe(readHolds, () => {
-  let directory = '';
-
   beforeEach(() => {
-    directory = mkdtempSync(path.join(tmpdir(), 'pointer-drift-holds-'));
+    holdsFixture.directory = mkdtempSync(path.join(tmpdir(), 'pointer-drift-holds-'));
   });
 
   afterEach(() => {
-    rmSync(directory, { force: true, recursive: true });
+    rmSync(holdsFixture.directory, { force: true, recursive: true });
   });
 
   it('holds nothing when the file is missing', () => {
-    expect(readHolds(path.join(directory, 'holds.json'))).toStrictEqual({ errors: [], holds: [] });
+    expect(readHolds(path.join(holdsFixture.directory, 'holds.json'))).toStrictEqual({ errors: [], holds: [] });
   });
 
   it('reports a file that is not valid JSON', () => {
-    writeFileSync(path.join(directory, 'holds.json'), '[{ "tag": ');
+    writeFileSync(path.join(holdsFixture.directory, 'holds.json'), '[{ "tag": ');
 
-    expect(readHolds(path.join(directory, 'holds.json'))).toStrictEqual({
+    expect(readHolds(path.join(holdsFixture.directory, 'holds.json'))).toStrictEqual({
       errors: [expect.stringMatching(/^The holds file is not valid JSON: SyntaxError/)],
       holds: [],
     });
@@ -170,9 +171,9 @@ describe(readHolds, () => {
 
   it('parses the holds in a valid file', () => {
     const hold = { reason: 'migrating', tag: AUDIT_TAG, through: THROUGH };
-    writeFileSync(path.join(directory, 'holds.json'), JSON.stringify([hold]));
+    writeFileSync(path.join(holdsFixture.directory, 'holds.json'), JSON.stringify([hold]));
 
-    expect(readHolds(path.join(directory, 'holds.json'))).toStrictEqual({ errors: [], holds: [hold] });
+    expect(readHolds(path.join(holdsFixture.directory, 'holds.json'))).toStrictEqual({ errors: [], holds: [hold] });
   });
 });
 

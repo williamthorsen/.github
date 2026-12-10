@@ -21,69 +21,71 @@ interface DriftRepo {
 
 const fixture = { repo: { dir: '', firstSha: '', onceSha: '', twiceSha: '' } satisfies DriftRepo, scratch: '' };
 
-beforeAll(() => {
-  fixture.scratch = mkdtempSync(path.join(tmpdir(), 'pointer-drift-'));
-  fixture.repo = buildDriftRepo(path.join(fixture.scratch, 'repo'));
-});
-
-afterAll(() => {
-  rmSync(fixture.scratch, { force: true, recursive: true });
-});
-
-describe(createGitAdapter, () => {
-  it('lists the tags under `workflow/` by short name, ignoring tags outside that namespace', () => {
-    const { repo } = fixture;
-    expect(createGitAdapter(repo.dir).listPointerTags()).toStrictEqual([AUDIT_TAG]);
+describe('check-workflow-pointer-drift.ts', () => {
+  beforeAll(() => {
+    fixture.scratch = mkdtempSync(path.join(tmpdir(), 'pointer-drift-'));
+    fixture.repo = buildDriftRepo(path.join(fixture.scratch, 'repo'));
   });
 
-  it('reports whether a file exists in the tree of a ref', () => {
-    const { repo } = fixture;
-    const git = createGitAdapter(repo.dir);
-
-    expect(git.isPresentAt('main', AUDIT_PATH)).toBe(true);
-    expect(git.isPresentAt('main', '.github/workflows/absent-workflow.yaml')).toBe(false);
+  afterAll(() => {
+    rmSync(fixture.scratch, { force: true, recursive: true });
   });
 
-  it('lists the selected commits that touch a file newest first, as `<short sha> <subject>`', () => {
-    const { repo } = fixture;
-    const git = createGitAdapter(repo.dir);
-
-    expect(git.listCommitsTouching(['main', `^${AUDIT_TAG}`], AUDIT_PATH)).toStrictEqual([
-      `${shortSha(repo, repo.twiceSha)} Change audit twice`,
-      `${shortSha(repo, repo.onceSha)} Change audit once`,
-    ]);
-    expect(git.listCommitsTouching(['main', `^${AUDIT_TAG}`, `^${repo.onceSha}`], AUDIT_PATH)).toStrictEqual([
-      `${shortSha(repo, repo.twiceSha)} Change audit twice`,
-    ]);
-    expect(git.listCommitsTouching(['main', '^main'], AUDIT_PATH)).toStrictEqual([]);
-  });
-
-  it('reports whether a revision names a commit, peeling an annotated tag', () => {
-    const { repo } = fixture;
-    const git = createGitAdapter(repo.dir);
-
-    expect(git.resolvesToCommit(repo.firstSha)).toBe(true);
-    expect(git.resolvesToCommit(AUDIT_TAG)).toBe(true);
-    expect(git.resolvesToCommit('deadbeef')).toBe(false);
-  });
-});
-
-describe('the command', () => {
-  it('fails on a drifted tag and an invalid holds file, and writes the report to stdout and the job summary', () => {
-    const { repo } = fixture;
-    writeFile(repo.dir, '.config/workflow-pointer-holds.json', '[{ "tag": ');
-    const summaryPath = path.join(fixture.scratch, 'summary.md');
-
-    const result = spawnSync(process.execPath, [SCRIPT_PATH, 'main'], {
-      cwd: repo.dir,
-      encoding: 'utf8',
-      env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+  describe(createGitAdapter, () => {
+    it('lists the tags under `workflow/` by short name, ignoring tags outside that namespace', () => {
+      const { repo } = fixture;
+      expect(createGitAdapter(repo.dir).listPointerTags()).toStrictEqual([AUDIT_TAG]);
     });
 
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain('- ❌ `workflow/audit-v1` lacks 2 commit(s) that touch its workflow:');
-    expect(result.stdout).toContain('- The holds file is not valid JSON: SyntaxError');
-    expect(readFileSync(summaryPath, 'utf8')).toBe(result.stdout);
+    it('reports whether a file exists in the tree of a ref', () => {
+      const { repo } = fixture;
+      const git = createGitAdapter(repo.dir);
+
+      expect(git.isPresentAt('main', AUDIT_PATH)).toBe(true);
+      expect(git.isPresentAt('main', '.github/workflows/absent-workflow.yaml')).toBe(false);
+    });
+
+    it('lists the selected commits that touch a file newest first, as `<short sha> <subject>`', () => {
+      const { repo } = fixture;
+      const git = createGitAdapter(repo.dir);
+
+      expect(git.listCommitsTouching(['main', `^${AUDIT_TAG}`], AUDIT_PATH)).toStrictEqual([
+        `${shortSha(repo, repo.twiceSha)} Change audit twice`,
+        `${shortSha(repo, repo.onceSha)} Change audit once`,
+      ]);
+      expect(git.listCommitsTouching(['main', `^${AUDIT_TAG}`, `^${repo.onceSha}`], AUDIT_PATH)).toStrictEqual([
+        `${shortSha(repo, repo.twiceSha)} Change audit twice`,
+      ]);
+      expect(git.listCommitsTouching(['main', '^main'], AUDIT_PATH)).toStrictEqual([]);
+    });
+
+    it('reports whether a revision names a commit, peeling an annotated tag', () => {
+      const { repo } = fixture;
+      const git = createGitAdapter(repo.dir);
+
+      expect(git.resolvesToCommit(repo.firstSha)).toBe(true);
+      expect(git.resolvesToCommit(AUDIT_TAG)).toBe(true);
+      expect(git.resolvesToCommit('deadbeef')).toBe(false);
+    });
+  });
+
+  describe('the command', () => {
+    it('fails on a drifted tag and an invalid holds file, and writes the report to stdout and the job summary', () => {
+      const { repo } = fixture;
+      writeFile(repo.dir, '.config/workflow-pointer-holds.json', '[{ "tag": ');
+      const summaryPath = path.join(fixture.scratch, 'summary.md');
+
+      const result = spawnSync(process.execPath, [SCRIPT_PATH, 'main'], {
+        cwd: repo.dir,
+        encoding: 'utf8',
+        env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('- ❌ `workflow/audit-v1` lacks 2 commit(s) that touch its workflow:');
+      expect(result.stdout).toContain('- The holds file is not valid JSON: SyntaxError');
+      expect(readFileSync(summaryPath, 'utf8')).toBe(result.stdout);
+    });
   });
 });
 
