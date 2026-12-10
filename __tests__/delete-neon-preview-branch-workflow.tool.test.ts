@@ -237,7 +237,7 @@ function parseWorkflow(): Record<string, unknown> {
 function readDeleteStepScript(): string {
   const job = getRecord(getRecord(parseWorkflow(), 'jobs'), 'delete-neon-preview-branch');
   const steps = job['steps'];
-  if (!Array.isArray(steps)) throw new Error('Expected the job to have steps');
+  if (!Array.isArray(steps)) throw new TypeError('Expected the job to have steps');
   const step = steps.map((entry) => assertRecord(entry, 'a step')).find((entry) => entry['id'] === 'delete');
   const script = step?.['run'];
   if (typeof script !== 'string' || script.trim() === '') throw new Error('Expected the delete step to have a script');
