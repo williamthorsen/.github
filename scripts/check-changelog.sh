@@ -63,8 +63,8 @@ main() {
   {
     echo "$PROG: These reusable workflows changed, but $CHANGELOG_PATH did not:"
     printf '  %s\n' "${reusable[@]}"
-    echo "Add an entry under the current major's section, or label the pull request $SKIP_LABEL when callers cannot" \
-      "observe the change."
+    echo "Add an entry under each workflow's '## workflow/<name>-v<major>' section, or label the pull request" \
+      "$SKIP_LABEL when callers cannot observe the change."
   } >&2
   exit 1
 }
