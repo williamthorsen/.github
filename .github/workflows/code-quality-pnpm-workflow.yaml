@@ -32,13 +32,6 @@ on:
         description: |
           Lint the calling repository's .github/workflows with actionlint, including shellcheck on
           run: scripts. The caller's .github/actionlint.yaml, if present, configures the checks.
-      node-version:
-        type: string
-        required: false
-        default: ''
-        description: |
-          Explicit Node.js version. Overrides node-version-file. Leave unset to use the version
-          declared in the calling repository's .tool-versions.
       node-floor-version:
         type: string
         required: false
@@ -47,6 +40,13 @@ on:
           Node.js version on which to run every check job a second time (e.g. "24"), such as the engines
           floor of a published package. The extra job is named "<name> (Node <version>)"; the job on the
           pinned version keeps its name. Leave unset to run each check once.
+      node-version:
+        type: string
+        required: false
+        default: ''
+        description: |
+          Explicit Node.js version. Overrides node-version-file. Leave unset to use the version
+          declared in the calling repository's .tool-versions.
       node-version-file:
         type: string
         required: false
