@@ -11,11 +11,12 @@ name: Test code-quality-pnpm-workflow
 # ARM64 and from a release that publishes only .tar.xz, only when it is set,
 # that lint-workflows: false skips the actionlint step, that check-commands runs one job per entry
 # under the entry's name with actionlint in one leg only, that a check-command caller's job keeps
-# the name "Code quality", that runs-on moves every job to the runner it names, as a bare
-# label, a JSON label, or a JSON array, that a Prettier cache saved by one call is restored by
-# a later call and saved only when the checks changed it, and that check-command runs without
-# pipefail, as the README documents. Every other job lints this repository's own workflows with the
-# step on, and runs on the default runner.
+# the name "Code quality", that node-floor-version adds a job per entry on the floor version, named
+# with a "(Node <version>)" suffix, beside the unchanged pinned job, that runs-on moves every job
+# to the runner it names, as a bare label, a JSON label, or a JSON array, that a Prettier cache
+# saved by one call is restored by a later call and saved only when the checks changed it, and
+# that check-command runs without pipefail, as the README documents. Every other job lints this
+# repository's own workflows with the step on, and runs on the default runner.
 #
 # The missing-.tool-versions failure path is deliberately uncovered: continue-on-error is not
 # supported on jobs that call a reusable workflow, so a call expected to fail cannot be asserted.
@@ -202,6 +203,26 @@ jobs:
           { "name": "second", "command": "node --version && test -f .tool-versions && :" }
         ]
 
+  # check-names-follow-entries reads each job's log to tell which Node it ran on, since the command
+  # runs unchanged in the pinned job and the floor job.
+  node-floor-version-check-command:
+    name: node floor (check-command)
+    uses: ./.github/workflows/code-quality-pnpm-workflow.yaml
+    with:
+      node-floor-version: '24'
+      check-command: 'node --version'
+
+  node-floor-version-check-commands:
+    name: node floor (check-commands)
+    uses: ./.github/workflows/code-quality-pnpm-workflow.yaml
+    with:
+      node-floor-version: '24'
+      check-commands: >-
+        [
+          { "name": "first", "command": "node --version" },
+          { "name": "second", "command": "node --version" }
+        ]
+
   # RUNNER_ARCH tells the hosted Arm runner apart from the ubuntu-latest default.
   runs-on-bare-label-selects-runner:
     name: runs-on bare label selects the runner
@@ -233,13 +254,20 @@ jobs:
   # attempt keeps a re-run from passing on the previous attempt's jobs.
   check-names-follow-entries:
     name: check names follow entries
-    needs: [check-commands-fans-out, default-path-no-setup-command]
+    needs:
+      - check-commands-fans-out
+      - default-path-no-setup-command
+      - node-floor-version-check-command
+      - node-floor-version-check-commands
     runs-on: ubuntu-latest
     permissions:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
       - name: Assert job names and a single lint leg
         run: |
           jobs="$RUNNER_TEMP/jobs.json"
@@ -249,7 +277,13 @@ jobs:
           for name in \
             'check-commands fans out / first' \
             'check-commands fans out / second' \
-            'default path (no setup-command) succeeds / Code quality'; do
+            'default path (no setup-command) succeeds / Code quality' \
+            'node floor (check-command) / Code quality' \
+            'node floor (check-command) / Code quality (Node 24)' \
+            'node floor (check-commands) / first' \
+            'node floor (check-commands) / first (Node 24)' \
+            'node floor (check-commands) / second' \
+            'node floor (check-commands) / second (Node 24)'; do
             if ! jq --exit-status --arg name "$name" 'select(.name == $name)' "$jobs" > /dev/null; then
               echo "::error::Missing job: $name"
               exit 1
@@ -262,6 +296,43 @@ jobs:
             echo "::error::Lint workflows conclusions across the legs: $lint"
             exit 1
           fi
+          floor_lint=$(jq --raw-output \
+            'select(.name | startswith("node floor (check-commands) / ")) | .steps[] | select(.name == "Lint workflows") | .conclusion' \
+            "$jobs" | sort | paste -sd, -)
+          first_lint=$(jq --raw-output \
+            'select(.name == "node floor (check-commands) / first") | .steps[] | select(.name == "Lint workflows") | .conclusion' \
+            "$jobs")
+          if [ "$floor_lint" != 'skipped,skipped,skipped,success' ] || [ "$first_lint" != 'success' ]; then
+            echo "::error::Lint workflows conclusions across the floor jobs: $floor_lint (first: $first_lint)"
+            exit 1
+          fi
+
+      # A log line is a timestamp and the text, so a line of two fields whose text is a version is
+      # the output of `node --version`; setup-node's own lines that name the version have more.
+      - name: Assert the Node version of each floor and pinned job
+        run: |
+          jobs="$RUNNER_TEMP/jobs.json"
+          pinned="v$(sed -n 's/^nodejs //p' .tool-versions)"
+          for expectation in \
+            'node floor (check-command) / Code quality=pinned' \
+            'node floor (check-command) / Code quality (Node 24)=floor' \
+            'node floor (check-commands) / first=pinned' \
+            'node floor (check-commands) / first (Node 24)=floor' \
+            'node floor (check-commands) / second=pinned' \
+            'node floor (check-commands) / second (Node 24)=floor'; do
+            name="${expectation%=*}"
+            kind="${expectation##*=}"
+            id=$(jq --raw-output --arg name "$name" 'select(.name == $name) | .id' "$jobs")
+            printed=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" |
+              tr -d '\r' | awk 'NF == 2 && $2 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print $2 }')
+            if [ "$kind" = pinned ]; then
+              [ "$printed" = "$pinned" ] && continue
+            else
+              case "$printed" in v24.*) continue ;; esac
+            fi
+            echo "::error::'$name' ran on '${printed:-unknown}', expected the $kind version"
+            exit 1
+          done
 
   # Seeds the cache directory directly, so the round trip does not depend on the caller's nmr. The
   # run-specific content keeps a cache left by an earlier run from satisfying the restore check.
