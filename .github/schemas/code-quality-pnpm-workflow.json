@@ -30,6 +30,10 @@
                       "type": "boolean",
                       "description": "Optional. Lint this repository's .github/workflows with actionlint, including shellcheck on run: scripts. Defaults to true. A .github/actionlint.yaml configures the checks."
                     },
+                    "node-floor-version": {
+                      "type": "string",
+                      "description": "Optional. Node.js version on which to run every check job a second time (e.g. 24), such as the engines floor of a published package. The extra job is named \"<name> (Node <version>)\"; the job on the pinned version keeps its name. Omit to run each check once."
+                    },
                     "node-version": {
                       "type": "string",
                       "description": "Optional. Explicit Node.js version, overriding node-version-file. Omit to use the version declared in this repository's .tool-versions."
@@ -45,6 +49,10 @@
                     "setup-command": {
                       "type": "string",
                       "description": "Optional. Shell command to run after dependency installation and bootstrap, before the check command. Use for installing system dependencies. The consumer is responsible for sudo, package-manager flags, and any necessary index updates (e.g., apt-get update)."
+                    },
+                    "shellcheck-version": {
+                      "type": "string",
+                      "description": "Optional. Shellcheck release to install before the checks run (e.g. 0.11.0). Omit to install nothing. The binary comes from the named release's own assets, and actionlint's shellcheck pass uses it too."
                     },
                     "shellspec-version": {
                       "type": "string",
