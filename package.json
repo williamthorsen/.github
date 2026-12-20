@@ -19,7 +19,7 @@
     "@williamthorsen/release-kit": "18.7.5",
     "@williamthorsen/strict-lint": "16.1.0",
     "@williamthorsen/tsconfig": "0.14.1",
-    "codeassembly": "0.23.1",
+    "codeassembly": "0.24.0",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "jiti": "2.7.0",
