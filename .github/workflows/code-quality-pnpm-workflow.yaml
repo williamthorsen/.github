@@ -39,6 +39,14 @@ on:
         description: |
           Explicit Node.js version. Overrides node-version-file. Leave unset to use the version
           declared in the calling repository's .tool-versions.
+      node-floor-version:
+        type: string
+        required: false
+        default: ''
+        description: |
+          Node.js version on which to run every check job a second time (e.g. "24"), such as the engines
+          floor of a published package. The extra job is named "<name> (Node <version>)"; the job on the
+          pinned version keeps its name. Leave unset to run each check once.
       node-version-file:
         type: string
         required: false
@@ -84,8 +92,9 @@ on:
 jobs:
   code-quality:
     # A name that references matrix keeps GitHub from appending the matrix values, so a
-    # check-command caller's check stays "Code quality", which branch protection names.
-    name: ${{ matrix.name }}
+    # check-command caller's check stays "Code quality", which branch protection names. An empty
+    # matrix.node is the pinned job, so only a floor job gains the version suffix.
+    name: ${{ matrix.node == '' && matrix.entry.name || format('{0} (Node {1})', matrix.entry.name, matrix.node) }}
     # A value that opens with [, {, or " is JSON, as workflows that read CI_RUNS_ON with fromJSON
     # alone require; any other is one label, which toJSON quotes so that fromJSON reads every form.
     runs-on: ${{ fromJSON((startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '[') || startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '{') || startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '"')) && (inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest') || toJSON(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest')) }}
@@ -93,8 +102,11 @@ jobs:
 
     strategy:
       fail-fast: false
+      # entry is the outer axis, so job-index 0 is the first entry's pinned job. toJSON quotes the
+      # floor version, so that no value of the input can change the shape of the array.
       matrix:
-        include: ${{ fromJSON(inputs.check-commands || '[{"name":"Code quality"}]') }}
+        entry: ${{ fromJSON(inputs.check-commands || '[{"name":"Code quality"}]') }}
+        node: ${{ fromJSON(inputs.node-floor-version != '' && format('["", {0}]', toJSON(inputs.node-floor-version)) || '[""]') }}
 
     # Concurrency is caller-owned: declare it at the caller's workflow level (see README).
     # A job-level group here is shared across the legs and cancels them.
@@ -108,8 +120,9 @@ jobs:
         env:
           CHECK_COMMAND: ${{ inputs.check-command }}
           CHECK_COMMANDS: ${{ inputs.check-commands }}
-          LEG_COMMAND: ${{ matrix.command }}
-          LEG_NAME: ${{ matrix.name }}
+          LEG_COMMAND: ${{ matrix.entry.command }}
+          LEG_NAME: ${{ matrix.entry.name }}
+          NODE_FLOOR_VERSION: ${{ inputs.node-floor-version }}
         run: |
           if [ -n "$CHECK_COMMAND" ] && [ -n "$CHECK_COMMANDS" ]; then
             echo "::error::Pass check-command or check-commands, not both."
@@ -122,6 +135,10 @@ jobs:
           # An entry without a command would otherwise fall through to the empty check-command.
           if [ -n "$CHECK_COMMANDS" ] && { [ -z "$LEG_NAME" ] || [ -z "$LEG_COMMAND" ]; }; then
             echo "::error::Every check-commands entry needs a non-empty name and command."
+            exit 1
+          fi
+          if [ -n "$NODE_FLOOR_VERSION" ] && ! [[ "$NODE_FLOOR_VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "::error::node-floor-version must be a version such as 24, 24.11, or 24.11.1, not '$NODE_FLOOR_VERSION'."
             exit 1
           fi
 
@@ -141,15 +158,16 @@ jobs:
           install: false
           node-version-file: false
 
-      # An explicit node-version overrides the file, matching actions/setup-node's own precedence.
-      # The file is blanked in that case so setup-node does not warn about conflicting inputs.
-      # Keep '' as the last operand: GitHub expressions return operand values, so a falsy middle
-      # operand falls through and the precedence silently inverts.
+      # A floor job's version overrides node-version, and an explicit node-version overrides the
+      # file, matching actions/setup-node's own precedence. The file is blanked when either version
+      # is set, so that setup-node does not warn about conflicting inputs. Keep '' as the last
+      # operand: GitHub expressions return operand values, so a falsy middle operand falls through
+      # and the precedence silently inverts.
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: ${{ inputs.node-version }}
-          node-version-file: ${{ inputs.node-version == '' && inputs.node-version-file || '' }}
+          node-version: ${{ matrix.node || inputs.node-version }}
+          node-version-file: ${{ matrix.node == '' && inputs.node-version == '' && inputs.node-version-file || '' }}
 
       # shellspec is not in apt. Fetching install.sh from the named release's own tag keeps the
       # installer and the code it installs one reviewed snapshot, and leaves no shellspec version
@@ -239,7 +257,7 @@ jobs:
       # The command is the step's script, so routing it through env: and bash -c would run the same
       # text. The step declares no shell, so the runner's default bash -e applies, without pipefail.
       - name: Run code quality & build checks
-        run: ${{ matrix.command || inputs.check-command }}
+        run: ${{ matrix.entry.command || inputs.check-command }}
 
       - name: Fingerprint Prettier cache after checks
         id: prettier-cache-after
@@ -260,8 +278,8 @@ jobs:
           path: ${{ env.NMR_FMT_CACHE_PATH }}
           key: nmr-fmt-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}-${{ steps.prettier-cache-after.outputs.nonce }}
 
-      # Runs after a failed check too, so one run reports both results, and in the first leg only,
-      # since every leg would lint the same files. Dependabot does not rotate ACTIONLINT_VERSION;
+      # Runs after a failed check too, so one run reports both results, and in the first job only,
+      # since every job would lint the same files. Dependabot does not rotate ACTIONLINT_VERSION;
       # bump it by hand. The binary comes from that release's own assets, and a runner whose tool
       # cache already holds that version reuses it.
       - name: Lint workflows
