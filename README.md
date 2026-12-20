@@ -29,6 +29,7 @@ Runs code quality and build checks for pnpm-based projects, on `ubuntu-latest` u
 | `check-command`      | `string`  | no       | `''`             | Command to run code quality and build checks in one job named `Code quality` (e.g., `pnpm run ci`, `nmr ci`). Runs as a bash script under `bash -e`; see [Command inputs](#command-inputs). Pass this or `check-commands`, not both.                                                                                                                      |
 | `check-commands`     | `string`  | no       | `''`             | JSON array of `{ "name": ..., "command": ... }` entries, each run as its own job on its own runner. Each `command` runs as a bash script under `bash -e`; see [Command inputs](#command-inputs). Pass this or `check-command`, not both. See [Fanning checks out across runners](#fanning-checks-out-across-runners).                                     |
 | `lint-workflows`     | `boolean` | no       | `true`           | Lint the repository's `.github/workflows` with actionlint. Set to `false` to skip the step. See [Workflow linting](#workflow-linting).                                                                                                                                                                                                                    |
+| `node-floor-version` | `string`  | no       | `''`             | Node.js version on which to run every check job a second time, such as the `engines` floor of a published package. Omit to run each check once. See [Node version](#node-version).                                                                                                                                                                        |
 | `node-version`       | `string`  | no       | `''`             | Explicit Node.js version. Overrides `node-version-file`. Omit to use the version your repository already declares.                                                                                                                                                                                                                                        |
 | `node-version-file`  | `string`  | no       | `.tool-versions` | Path to a file declaring the Node.js version, relative to the repository root. Ignored when `node-version` is supplied.                                                                                                                                                                                                                                   |
 | `runs-on`            | `string`  | no       | `''`             | Runner for every job: a JSON label, a JSON array of labels, a JSON runner-group object, or a bare label. Overrides the `CI_RUNS_ON` variable. Omit both to run on `ubuntu-latest`. See [Runner](#runner).                                                                                                                                                 |
@@ -92,6 +93,19 @@ jobs:
 
 The workflow declares no concurrency of its own, so the matrix fans out with nothing beyond the matrix itself required. `fail-fast: false` is recommended for a compatibility matrix: without it, the first leg to fail cancels the others, so you would see only one failing Node version instead of every affected one.
 
+Test a published package's `engines` floor beside the pinned Node version (see [Node version](#node-version)):
+
+```yaml
+jobs:
+  code-quality:
+    uses: williamthorsen/.github/.github/workflows/code-quality-pnpm-workflow.yaml@workflow/code-quality-pnpm-v8
+    with:
+      check-command: 'pnpm run ci'
+      node-floor-version: '24'
+```
+
+This runs two jobs, `code-quality / Code quality` on the version in `.tool-versions` and `code-quality / Code quality (Node 24)`.
+
 Fan checks out across runners (see [Fanning checks out across runners](#fanning-checks-out-across-runners)):
 
 ```yaml
@@ -148,6 +162,8 @@ Because the value is executed as code, never interpolate event data, such as a p
 By default the workflow reads the Node version from your repository's `.tool-versions`, the same file your local toolchain uses. Declaring the version once is the point: there is no second copy in the workflow call to drift from it, and no consistency test needed to catch the drift.
 
 Precedence follows `actions/setup-node`: an explicit `node-version` wins over the file, which is what makes the compatibility matrix above work. Point `node-version-file` elsewhere to read a different file, such as `.nvmrc` or `package.json`.
+
+A repository that publishes packages sets `node-floor-version` to the lowest Node that its packages' `engines` field accepts, so that CI tests that claim as well as the pinned version. Every check job, or every `check-commands` entry, then runs a second time on that version, as a job named `<name> (Node <version>)`. The job on the pinned version keeps its name, so existing branch protection still matches it; add the floor job's name to branch protection to make it required. A failure in either job fails the run, and actionlint runs in one job only. The value is a version such as `24`, `24.11`, or `24.11.1`; the workflow does not read it from `engines`, because `setup-node` resolves a range such as `>=24` to its newest match.
 
 Three constraints on the file, each failing differently:
 
