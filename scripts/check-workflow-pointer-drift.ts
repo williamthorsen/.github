@@ -8,10 +8,11 @@
  * The script runs under bare `node` without an install, so it imports nothing but Node builtins.
  *
  * Vendored from williamthorsen/node-monorepo-tools at 9a1c2d4f (`scripts/check-workflow-pointer-drift.ts`). Local
- * changes: this header, the `{name}-workflow.yaml` path that a tag maps to, and the doc that the failure message names.
+ * changes: this header, the `{name}-workflow.yaml` path that a tag maps to, the doc that the failure message names, and
+ * an entry check that does not need `import.meta.main`, which Node 24.0 and 24.1 lack.
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 /** An accepted lag: Commits touching the tag's workflow up to and including `through` are not reported. */
@@ -160,7 +161,8 @@ export function readHolds(filePath: string): { errors: string[]; holds: PointerH
   }
 }
 
-if (import.meta.main) {
+// Compare real paths because Node resolves symlinks in the module path but not in `argv[1]`.
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
   main();
 }
 
