@@ -16,8 +16,8 @@ name: Test code-quality-pnpm-workflow
 # to the runner it names, as a bare label, a JSON label, or a JSON array, that a Prettier cache
 # saved by one call is restored by a later call, even when another run saved a newer cache for the
 # same lockfile in between, and saved only when the checks changed it, and that check-command runs
-# without pipefail, as the README documents. Every other job lints this
-# repository's own workflows with the step on, and runs on the default runner.
+# without pipefail, as the README documents. Every other job lints this repository's own workflows
+# with the step on, and runs on the default runner.
 #
 # The missing-.tool-versions failure path is deliberately uncovered: continue-on-error is not
 # supported on jobs that call a reusable workflow, so a call expected to fail cannot be asserted.
