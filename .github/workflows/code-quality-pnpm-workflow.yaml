@@ -189,12 +189,15 @@ jobs:
       # The runner image's shellcheck, where it has one, follows the image rather than the caller,
       # and a self-hosted runner may lack it. The .tar.gz asset needs only gzip, because the
       # actions-runner container image does not have xz; releases before 0.11.0 publish .tar.xz
-      # alone, so the step falls back to it. Installing over an existing binary keeps one that an
-      # earlier job left on a self-hosted runner from satisfying the pin. Lint workflows runs
-      # later, so actionlint's shellcheck pass uses this release too.
+      # alone, so the step falls back to it when the .tar.gz asset is not found, and fails on any
+      # other download error. --retry-all-errors retries a reset connection, which --retry alone
+      # does not; both requests omit --fail so that a 404 is not retried. Installing over an
+      # existing binary keeps one that an earlier job left on a self-hosted runner from satisfying
+      # the pin. Lint workflows runs later, so actionlint's shellcheck pass uses this release too.
       - name: Install shellcheck
         if: inputs.shellcheck-version != ''
         env:
+          SHELLCHECK_RELEASES_URL: https://github.com/koalaman/shellcheck/releases/download
           SHELLCHECK_VERSION: ${{ inputs.shellcheck-version }}
         run: |
           case "$RUNNER_ARCH" in
@@ -205,14 +208,32 @@ jobs:
               exit 1
               ;;
           esac
-          asset="https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.$arch"
+          asset="$SHELLCHECK_RELEASES_URL/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.$arch"
           archive="$RUNNER_TEMP/shellcheck.tar"
-          if curl --fail --silent --location --retry 3 --output "$archive.gz" "$asset.tar.gz"; then
-            tar --extract --gzip --file "$archive.gz" --directory "$RUNNER_TEMP"
-          else
-            curl --fail --silent --show-error --location --retry 3 --output "$archive.xz" "$asset.tar.xz"
-            tar --extract --xz --file "$archive.xz" --directory "$RUNNER_TEMP"
-          fi
+          status="$(curl --silent --show-error --location --retry 3 --retry-all-errors \
+            --write-out '%{http_code}' --output "$archive.gz" "$asset.tar.gz")"
+          case "$status" in
+            200)
+              tar --extract --gzip --file "$archive.gz" --directory "$RUNNER_TEMP"
+              ;;
+            404)
+              status="$(curl --silent --show-error --location --retry 3 --retry-all-errors \
+                --write-out '%{http_code}' --output "$archive.xz" "$asset.tar.xz")"
+              if [ "$status" != 200 ]; then
+                echo "::error::Downloading $asset.tar.xz failed with HTTP $status."
+                exit 1
+              fi
+              if ! command -v xz > /dev/null; then
+                echo "::error::shellcheck $SHELLCHECK_VERSION publishes only .tar.xz, and this runner lacks xz."
+                exit 1
+              fi
+              tar --extract --xz --file "$archive.xz" --directory "$RUNNER_TEMP"
+              ;;
+            *)
+              echo "::error::Downloading $asset.tar.gz failed with HTTP $status."
+              exit 1
+              ;;
+          esac
           mkdir --parents "$HOME/.local/bin"
           install --mode=0755 "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION/shellcheck" "$HOME/.local/bin/shellcheck"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
