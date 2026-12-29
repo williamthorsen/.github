@@ -135,14 +135,26 @@ describe('code-quality-pnpm-workflow.yaml: Install shellcheck', () => {
     expect(releases.requests).toStrictEqual(['gz', 'xz', 'xz']);
   });
 
-  it('if the fallback needs xz and the runner lacks it, fails naming xz and the version without requesting .tar.xz', async () => {
+  it('if the fallback needs xz and the runner lacks it, fails naming xz and the version', async () => {
     releases.available.gz = false;
 
     const result = await runScript({ PATH: fixture.noXzPath });
 
     expect(result.status).toBe(1);
     expect(result.stdout).toContain(`::error::shellcheck ${VERSION} publishes only .tar.xz, and this runner lacks xz.`);
-    expect(releases.requests).toStrictEqual(['gz']);
+    expect(releases.requests).toStrictEqual(['gz', 'xz']);
+  });
+
+  it('if the release has neither asset, fails with the .tar.xz status, even on a runner that lacks xz', async () => {
+    releases.available = { gz: false, xz: false };
+
+    const result = await runScript({ PATH: fixture.noXzPath });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('::error::Downloading ');
+    expect(result.stdout).toContain('.tar.xz failed with HTTP 404.');
+    expect(result.stdout).not.toContain('lacks xz');
+    expect(releases.requests).toStrictEqual(['gz', 'xz']);
   });
 });
 
@@ -180,6 +192,8 @@ function buildArchives(directory: string): Partial<Record<Extension, Buffer>> {
     if (result.status !== 0) throw new Error(`tar failed to build the .tar.${extension}: ${result.stderr.toString()}`);
     archives[extension] = readFileSync(file);
   }
+  // The missing-xz case downloads the .tar.xz without extracting it, so any bytes stand in for it.
+  archives.xz ??= Buffer.from('not an archive');
   return archives;
 }
 

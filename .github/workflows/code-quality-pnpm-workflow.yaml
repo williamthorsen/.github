@@ -191,7 +191,7 @@ jobs:
       # actions-runner container image does not have xz; releases before 0.11.0 publish .tar.xz
       # alone, so the step falls back to it when the .tar.gz asset is not found, and fails on any
       # other download error. --retry-all-errors retries a reset connection, which --retry alone
-      # does not; the .tar.gz request omits --fail so that a 404 is not retried. Installing over an
+      # does not; both requests omit --fail so that a 404 is not retried. Installing over an
       # existing binary keeps one that an earlier job left on a self-hosted runner from satisfying
       # the pin. Lint workflows runs later, so actionlint's shellcheck pass uses this release too.
       - name: Install shellcheck
@@ -217,12 +217,16 @@ jobs:
               tar --extract --gzip --file "$archive.gz" --directory "$RUNNER_TEMP"
               ;;
             404)
+              status="$(curl --silent --show-error --location --retry 3 --retry-all-errors \
+                --write-out '%{http_code}' --output "$archive.xz" "$asset.tar.xz")"
+              if [ "$status" != 200 ]; then
+                echo "::error::Downloading $asset.tar.xz failed with HTTP $status."
+                exit 1
+              fi
               if ! command -v xz > /dev/null; then
                 echo "::error::shellcheck $SHELLCHECK_VERSION publishes only .tar.xz, and this runner lacks xz."
                 exit 1
               fi
-              curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
-                --output "$archive.xz" "$asset.tar.xz"
               tar --extract --xz --file "$archive.xz" --directory "$RUNNER_TEMP"
               ;;
             *)
