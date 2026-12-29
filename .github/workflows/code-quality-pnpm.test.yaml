@@ -14,8 +14,9 @@ name: Test code-quality-pnpm-workflow
 # the name "Code quality", that node-floor-version adds a job per entry on the floor version, named
 # with a "(Node <version>)" suffix, beside the unchanged pinned job, that runs-on moves every job
 # to the runner it names, as a bare label, a JSON label, or a JSON array, that a Prettier cache
-# saved by one call is restored by a later call and saved only when the checks changed it, and
-# that check-command runs without pipefail, as the README documents. Every other job lints this
+# saved by one call is restored by a later call, even when another run saved a newer cache for the
+# same lockfile in between, and saved only when the checks changed it, and that check-command runs
+# without pipefail, as the README documents. Every other job lints this
 # repository's own workflows with the step on, and runs on the default runner.
 #
 # The missing-.tool-versions failure path is deliberately uncovered: continue-on-error is not
@@ -345,9 +346,30 @@ jobs:
         mkdir -p node_modules/.cache/prettier/nmr-fmt &&
         echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > node_modules/.cache/prettier/nmr-fmt/marker
 
+  # Saves a newer cache for the same lockfile under a key outside this run's prefix, as a concurrent
+  # run on the same ref would, so the restore check fails if the lookup prefers it.
+  prettier-cache-decoy:
+    name: prettier cache decoy
+    needs: prettier-cache-saves
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Write decoy marker
+        run: |
+          mkdir -p node_modules/.cache/prettier/nmr-fmt
+          echo decoy > node_modules/.cache/prettier/nmr-fmt/marker
+
+      - name: Save decoy cache
+        uses: actions/cache/save@v6
+        with:
+          path: node_modules/.cache/prettier/nmr-fmt
+          key: nmr-fmt-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-decoy-${{ github.run_id }}-${{ github.run_attempt }}
+
   prettier-cache-restores:
     name: prettier cache restores
-    needs: prettier-cache-saves
+    needs: [prettier-cache-saves, prettier-cache-decoy]
     uses: ./.github/workflows/code-quality-pnpm-workflow.yaml
     with:
       check-command: >-
