@@ -21,6 +21,7 @@ Consumers pin each reusable workflow by its pointer tag (`@workflow/code-quality
 
 - Fixed the `code-quality-pnpm` workflow's workflow-linting step failing with `gzip: stdin: not in gzip format` when GitHub answered the actionlint download with an error page: The step now retries a server error and, when the download still fails, reports curl's HTTP error. The step supports X64 and ARM64 runners, and a self-hosted runner reuses an actionlint binary of the pinned version from its tool cache.
 - Fixed the `code-quality-pnpm` workflow's shellcheck install failing with `xz: Cannot exec` when the `.tar.gz` download failed for a transient reason on a runner without `xz`: The step now retries every transient download failure, falls back to the `.tar.xz` asset only when the release has no `.tar.gz`, and otherwise reports the download error. When a release before 0.11.0 needs `xz` and the runner lacks it, the error says so.
+- Fixed the `code-quality-pnpm` workflow's Prettier cache restore taking the newest cache for the lockfile in place of one saved earlier in the same workflow run, when another run on the same ref saved a cache in between: The restore now tries the run's own caches first, then falls back to the newest cache for the lockfile, then for the OS.
 
 ### Documentation
 
