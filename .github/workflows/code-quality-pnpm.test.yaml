@@ -146,6 +146,7 @@ jobs:
     name: shellcheck-version installs on ARM64
     uses: ./.github/workflows/code-quality-pnpm-workflow.yaml
     with:
+      # nmr-disable-next-line hosted-runner -- the ARM64 shellcheck asset needs an ARM runner, which is not self-hosted
       runs-on: 'ubuntu-24.04-arm'
       shellcheck-version: '0.11.0'
       check-command: >-
@@ -229,6 +230,7 @@ jobs:
     name: runs-on bare label selects the runner
     uses: ./.github/workflows/code-quality-pnpm-workflow.yaml
     with:
+      # nmr-disable-next-line hosted-runner -- RUNNER_ARCH differs from the default only on this hosted ARM runner
       runs-on: 'ubuntu-24.04-arm'
       check-command: 'test "$RUNNER_ARCH" = ARM64'
 
@@ -237,6 +239,7 @@ jobs:
     name: runs-on JSON label selects the runner
     uses: ./.github/workflows/code-quality-pnpm-workflow.yaml
     with:
+      # nmr-disable-next-line hosted-runner -- RUNNER_ARCH differs from the default only on this hosted ARM runner
       runs-on: '"ubuntu-24.04-arm"'
       check-command: 'test "$RUNNER_ARCH" = ARM64'
 
@@ -244,6 +247,7 @@ jobs:
     name: runs-on array reaches every leg
     uses: ./.github/workflows/code-quality-pnpm-workflow.yaml
     with:
+      # nmr-disable-next-line hosted-runner -- RUNNER_ARCH differs from the default only on this hosted ARM runner
       runs-on: '["ubuntu-24.04-arm"]'
       check-commands: >-
         [
