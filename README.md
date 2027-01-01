@@ -356,3 +356,58 @@ The workflow looks the branch up by its exact name and deletes it through Neon's
 #### Runner
 
 The job runs on `ubuntu-latest` unless the `runs-on` input or the `CI_RUNS_ON` variable names another runner, as [Runner](#runner) describes for the code-quality workflow. The runner needs `bash`, `curl`, and `jq`.
+
+### `ci-failure-issue-workflow.yaml`
+
+Keeps one open issue labelled `ci-failure` in the calling repository, so that a failed CI run on the default branch reaches its owner. The workflow opens the issue when a watched run fails and comments on it when a later run fails or succeeds. It never closes the issue: The issue is the ticket for investigating the failure, so it closes through the pull request that fixes or improves the cause, or when a person closes it with the reason. A passing run does not close it, because a rerun that happens to pass does not resolve the cause.
+
+The workflow takes no secrets: It uses the caller's `GITHUB_TOKEN`, with the permissions that the caller grants.
+
+#### Inputs
+
+| Name       | Type     | Required | Default | Description                                                                                                                                                                 |
+| ---------- | -------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assignee` | `string` | no       | `''`    | Login to which a new issue is assigned. Omit to assign the repository's owner. An organization-owned repository passes a login, because an organization cannot be assigned. |
+| `runs-on`  | `string` | no       | `''`    | Runner for the job, in the forms that [Runner](#runner) describes. Overrides the `CI_RUNS_ON` variable.                                                                     |
+
+#### Usage
+
+Call the workflow from a workflow of its own that runs when the CI workflow completes on the default branch:
+
+```yaml
+name: CI failure issue
+
+on:
+  workflow_run:
+    workflows: [Code quality checks]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  issues: write
+
+jobs:
+  ci-failure-issue:
+    uses: williamthorsen/.github/.github/workflows/ci-failure-issue-workflow.yaml@workflow/ci-failure-issue-v1
+```
+
+- `workflows:` takes the `name:` of the CI workflow, not its filename. List several to watch each of them.
+- GitHub runs a `workflow_run` workflow only from the file on the default branch, so the caller takes effect once it merges.
+- The caller must grant `issues: write`. The workflow needs nothing else.
+
+What the workflow records:
+
+- A run whose conclusion is `failure`, `timed_out`, or `startup_failure` opens the issue, assigned and linking the run, when none is open, and otherwise comments on the open issue. Each entry states the conclusion.
+- A run that succeeds comments on the open issue, which stays open, and does nothing when no issue is open.
+- Any other conclusion, such as `cancelled`, records nothing.
+- A run on any branch other than the default branch records nothing, whatever the caller's `branches:` filter says, and so does a run on a fork's branch of the same name.
+- Several watched workflows share the one issue, and each entry names the workflow whose run it records.
+- When more than one `ci-failure` issue is open, the workflow records on the oldest and warns.
+
+The workflow creates the `ci-failure` label when the repository lacks it, with the colour `d93f0b` and the description `CI failed on the default branch; investigate and fix the cause`. A repository whose labels are synced from a declared set must declare the label with those values, or the sync reports it as undeclared.
+
+Do not add a `concurrency` group to the caller. GitHub keeps at most one pending run per group and cancels the others, so a failure queued behind a later success would never open an issue. Without a group, two failures that finish together can open two issues, which the workflow tolerates.
+
+#### Runner
+
+The job runs on `ubuntu-latest` unless the `runs-on` input or the `CI_RUNS_ON` variable names another runner, as [Runner](#runner) describes for the code-quality workflow. The runner needs `bash`, `curl`, and `jq`.
