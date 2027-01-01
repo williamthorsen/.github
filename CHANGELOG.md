@@ -33,6 +33,12 @@ Consumers pin each reusable workflow by its pointer tag (`@workflow/code-quality
 
 - Added the `delete-neon-preview-branch` workflow, which deletes the Neon branch `{prefix}{head ref}` that a preview integration created when its pull request closes. A missing branch is a success, and the workflow refuses the project's default or protected branch. See [`delete-neon-preview-branch-workflow.yaml`](README.md#delete-neon-preview-branch-workflowyaml).
 
+## workflow/ci-failure-issue-v1
+
+### Features
+
+- Added the `ci-failure-issue` workflow, which keeps one open `ci-failure` issue in the calling repository when CI on its default branch fails, and comments on it when a later run fails or succeeds. The workflow never closes the issue, which closes through the pull request that fixes the cause. See [`ci-failure-issue-workflow.yaml`](README.md#ci-failure-issue-workflowyaml).
+
 ## v7
 
 ### Features
