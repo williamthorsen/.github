@@ -1,0 +1,211 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: CI failure issue
+
+# Reusable workflow that keeps one open `ci-failure` issue current in the calling repository: It opens the issue when a
+# watched run on the default branch fails, and comments on it when a later run fails or succeeds. It never closes the
+# issue. Callers run it on workflow_run: completed.
+
+on:
+  workflow_call:
+    inputs:
+      assignee:
+        type: string
+        required: false
+        default: ''
+        description: |
+          Login to which a new issue is assigned. Leave empty to assign the repository's owner, which an
+          organization-owned repository cannot be assigned.
+      runs-on:
+        type: string
+        required: false
+        default: ''
+        description: |
+          Runner for the job: a JSON label ('"self-hosted"'), a JSON array of labels
+          ('["self-hosted", "linux"]'), a JSON runner-group object ('{"group": "ci"}'), or a bare
+          label (self-hosted).
+          Overrides the calling repository's CI_RUNS_ON variable, which takes the same forms.
+          Leave both unset to run on ubuntu-latest.
+
+jobs:
+  ci-failure-issue:
+    name: Update the CI failure issue
+    # A value that opens with [, {, or " is JSON, as workflows that read CI_RUNS_ON with fromJSON
+    # alone require; any other is one label, which toJSON quotes so that fromJSON reads every form.
+    runs-on: ${{ fromJSON((startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '[') || startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '{') || startsWith(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest', '"')) && (inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest') || toJSON(inputs.runs-on || vars.CI_RUNS_ON || 'ubuntu-latest')) }}
+    timeout-minutes: 5
+    permissions:
+      issues: write
+
+    steps:
+      # Every value reaches the script through the environment, never through interpolation into it.
+      - name: Update the CI failure issue
+        id: update
+        shell: bash
+        env:
+          ASSIGNEE: ${{ inputs.assignee || github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_WORKFLOW: ${{ github.event.workflow_run.name }}
+        run: |
+          LABEL='ci-failure'
+          LABEL_COLOR='d93f0b'
+          LABEL_DESCRIPTION='CI failed on the default branch; investigate and fix the cause'
+
+          main() {
+            local tool
+            for tool in curl jq; do
+              command -v "$tool" >/dev/null || fail "$tool is not installed on the runner"
+            done
+
+            [ "${EVENT_NAME:-}" = workflow_run ] ||
+              fail "This workflow reads a workflow_run event, but it was called from ${EVENT_NAME:-an unknown event}"
+            [ -n "${GITHUB_TOKEN:-}" ] || fail "The token is empty"
+            [ -n "${DEFAULT_BRANCH:-}" ] || fail "The event does not name the repository's default branch"
+
+            if [ "$RUN_HEAD_BRANCH" != "$DEFAULT_BRANCH" ]; then
+              echo "The run is on $RUN_HEAD_BRANCH, not on the default branch $DEFAULT_BRANCH; nothing to record."
+              return 0
+            fi
+            if [ "$RUN_HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+              echo "The run is on a branch of $RUN_HEAD_REPOSITORY, not of $GITHUB_REPOSITORY; nothing to record."
+              return 0
+            fi
+
+            local outcome
+            case "$RUN_CONCLUSION" in
+              failure | timed_out | startup_failure) outcome=failure ;;
+              success) outcome=success ;;
+              *)
+                echo "The run's conclusion is ${RUN_CONCLUSION:-empty}, which is neither a failure nor a success; nothing to record."
+                return 0
+                ;;
+            esac
+
+            # The token reaches curl through a file that only this user can read, so that it stays out of argv.
+            header_file=$(mktemp "${RUNNER_TEMP:-/tmp}/github-auth.XXXXXX")
+            trap 'rm -f "$header_file"' EXIT
+            printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" >"$header_file"
+
+            repo_path="/repos/$GITHUB_REPOSITORY"
+            short_sha=${RUN_HEAD_SHA:0:7}
+
+            find_open_issue
+
+            if [ "$outcome" = failure ]; then
+              if [ -n "$issue_number" ]; then
+                comment "$issue_number" "❌ $RUN_WORKFLOW run #$RUN_NUMBER $RUN_CONCLUSION at $short_sha: $RUN_URL"
+              else
+                open_issue
+              fi
+            elif [ -n "$issue_number" ]; then
+              comment "$issue_number" "✅ $RUN_WORKFLOW run #$RUN_NUMBER succeeded at $short_sha: $RUN_URL
+
+          A passing run does not close this issue; close it through the pull request that fixes the cause, or with the reason."
+            else
+              echo "The run succeeded and no $LABEL issue is open; nothing to record."
+            fi
+          }
+
+          # region | Helpers
+
+          # Adds a comment to an issue.
+          comment() {
+            local number="$1" body="$2"
+            github_request POST "$repo_path/issues/$number/comments" "$(jq --null-input --compact-output \
+              --arg body "$body" '{body: $body}')"
+            [ "$response_status" = 201 ] ||
+              fail "GitHub answered $response_status to the comment on issue #$number: ${response_body//$'\n'/ }"
+            echo "Commented on issue #$number."
+          }
+
+          # Creates the label unless the repository already has it.
+          ensure_label() {
+            github_request GET "$repo_path/labels/$LABEL"
+            case "$response_status" in
+              200) return 0 ;;
+              404) ;;
+              *) fail "GitHub answered $response_status to the lookup of the $LABEL label: ${response_body//$'\n'/ }" ;;
+            esac
+            github_request POST "$repo_path/labels" "$(jq --null-input --compact-output --arg name "$LABEL" \
+              --arg color "$LABEL_COLOR" --arg description "$LABEL_DESCRIPTION" \
+              '{name: $name, color: $color, description: $description}')"
+            if [ "$response_status" = 201 ]; then
+              echo "Created the $LABEL label."
+            elif [ "$response_status" = 422 ] && [[ "$response_body" == *already_exists* ]]; then
+              echo "The $LABEL label was created by a concurrent run."
+            else
+              fail "GitHub answered $response_status to the creation of the $LABEL label: ${response_body//$'\n'/ }"
+            fi
+          }
+
+          # Prints an error annotation and exits non-zero.
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          # Sets issue_number to the number of the oldest open issue that has the label, or to '' when none is open.
+          find_open_issue() {
+            github_request GET "$repo_path/issues?labels=$LABEL&state=open&sort=created&direction=asc&per_page=100"
+            [ "$response_status" = 200 ] ||
+              fail "GitHub answered $response_status to the list of open $LABEL issues: ${response_body//$'\n'/ }"
+            local numbers
+            numbers=$(jq --raw-output '[.[] | select(has("pull_request") | not) | .number] | map(tostring) | join(" ")' \
+              <<<"$response_body")
+            issue_number=${numbers%% *}
+            if [ "$issue_number" != "$numbers" ]; then
+              echo "::warning::More than one $LABEL issue is open ($numbers); recording on the oldest."
+            fi
+          }
+
+          # Sends a request to the GitHub API, with an optional JSON body, and sets response_status and response_body.
+          github_request() {
+            local method="$1" path="$2" body="${3:-}" output
+            local args=(--silent --show-error --request "$method" --header "@$header_file"
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28'
+              --write-out '\n%{http_code}')
+            [ -z "$body" ] || args+=(--header 'Content-Type: application/json' --data "$body")
+            output=$(curl "${args[@]}" "$GITHUB_API_URL$path") || fail "Could not reach the GitHub API for $method $path"
+            response_status=${output##*$'\n'}
+            response_body=${output%$'\n'*}
+          }
+
+          # Opens the issue for the failed run and assigns it.
+          open_issue() {
+            ensure_label
+            local body number
+            body="$RUN_WORKFLOW run #$RUN_NUMBER $RUN_CONCLUSION on $DEFAULT_BRANCH at $short_sha: $RUN_URL
+
+          Investigate the cause and fix or improve it. Close this issue through the pull request that does so (\`Fixes #<this issue>\`), or close it with the reason. A passing run does not close it: This workflow comments on each later run and leaves the issue open."
+            github_request POST "$repo_path/issues" "$(jq --null-input --compact-output \
+              --arg title "CI fails on $DEFAULT_BRANCH" --arg body "$body" --arg label "$LABEL" \
+              '{title: $title, body: $body, labels: [$label]}')"
+            [ "$response_status" = 201 ] ||
+              fail "GitHub answered $response_status to the creation of the issue: ${response_body//$'\n'/ }"
+            number=$(jq --raw-output '.number' <<<"$response_body")
+            echo "Opened issue #$number."
+
+            [ -n "${ASSIGNEE:-}" ] || return 0
+            # The endpoint ignores a login that cannot be assigned, whereas an inline assignee fails the creation.
+            github_request POST "$repo_path/issues/$number/assignees" "$(jq --null-input --compact-output \
+              --arg login "$ASSIGNEE" '{assignees: [$login]}')"
+            if [ "$response_status" = 201 ] &&
+              jq --exit-status --arg login "$ASSIGNEE" 'any(.assignees[]?; .login == $login)' <<<"$response_body" >/dev/null; then
+              echo "Assigned issue #$number to $ASSIGNEE."
+            elif [ "$response_status" = 201 ] || [ "$response_status" = 422 ]; then
+              echo "::warning::Could not assign issue #$number to $ASSIGNEE; pass an assignable login as the assignee input."
+            else
+              fail "GitHub answered $response_status to the assignment of issue #$number: ${response_body//$'\n'/ }"
+            fi
+          }
+
+          # endregion | Helpers
+
+          main
