@@ -13,6 +13,9 @@
 - name: ci
   color: edc287
   description: CI/CD tooling & configuration
+- name: ci-failure
+  color: d93f0b
+  description: CI failed on the default branch; investigate and fix the cause
 - name: confidence:high
   color: 0b7285
   description: Clearly worth doing

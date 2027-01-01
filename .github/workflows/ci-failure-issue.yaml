@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: CI failure issue
+
+on:
+  workflow_run:
+    workflows: [Code quality checks]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  issues: write
+
+jobs:
+  ci-failure-issue:
+    uses: ./.github/workflows/ci-failure-issue-workflow.yaml
