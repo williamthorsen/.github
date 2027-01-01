@@ -380,11 +380,10 @@ async function serveGitHub(request: IncomingMessage, response: ServerResponse): 
   if (method === 'POST' && url.pathname === `${repoPath}/issues`) {
     return sendJson(response, 201, { number: 101 });
   }
-  const assigneesMatch = /^\/repos\/octo\/app\/issues\/(\d+)\/assignees$/.exec(url.pathname);
-  if (method === 'POST' && assigneesMatch) {
+  if (method === 'POST' && /^\/repos\/octo\/app\/issues\/\d+\/assignees$/.test(url.pathname)) {
     const logins = github.assignable ? assertRecord(body, 'the body')['assignees'] : [];
     const assignees = Array.isArray(logins) ? logins.map((login) => ({ login })) : [];
-    return sendJson(response, 201, { assignees, number: Number(assigneesMatch[1]) });
+    return sendJson(response, 201, { assignees });
   }
   if (method === 'POST' && /^\/repos\/octo\/app\/issues\/\d+\/comments$/.test(url.pathname)) {
     return sendJson(response, 201, { id: 1 });
