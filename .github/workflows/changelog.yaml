@@ -17,7 +17,9 @@ jobs:
   changelog:
     name: Changelog entry
     if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
-    runs-on: ubuntu-latest
+    # A value that opens with [, {, or " is JSON, as workflows that read CI_RUNS_ON with fromJSON
+    # alone require; any other is one label, which toJSON quotes so that fromJSON reads every form.
+    runs-on: ${{ fromJSON((startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '[') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '{') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '"')) && (vars.CI_RUNS_ON || 'ubuntu-latest') || toJSON(vars.CI_RUNS_ON || 'ubuntu-latest')) }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7

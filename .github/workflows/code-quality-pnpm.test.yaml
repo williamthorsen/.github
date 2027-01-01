@@ -260,7 +260,9 @@ jobs:
       - default-path-no-setup-command
       - node-floor-version-check-command
       - node-floor-version-check-commands
-    runs-on: ubuntu-latest
+    # A value that opens with [, {, or " is JSON, as workflows that read CI_RUNS_ON with fromJSON
+    # alone require; any other is one label, which toJSON quotes so that fromJSON reads every form.
+    runs-on: ${{ fromJSON((startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '[') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '{') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '"')) && (vars.CI_RUNS_ON || 'ubuntu-latest') || toJSON(vars.CI_RUNS_ON || 'ubuntu-latest')) }}
     permissions:
       actions: read
     env:
@@ -351,7 +353,7 @@ jobs:
   prettier-cache-decoy:
     name: prettier cache decoy
     needs: prettier-cache-saves
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '[') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '{') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '"')) && (vars.CI_RUNS_ON || 'ubuntu-latest') || toJSON(vars.CI_RUNS_ON || 'ubuntu-latest')) }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -380,7 +382,7 @@ jobs:
   prettier-cache-saves-only-changes:
     name: prettier cache saves only changes
     needs: [default-path-no-setup-command, prettier-cache-restores]
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '[') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '{') || startsWith(vars.CI_RUNS_ON || 'ubuntu-latest', '"')) && (vars.CI_RUNS_ON || 'ubuntu-latest') || toJSON(vars.CI_RUNS_ON || 'ubuntu-latest')) }}
     permissions:
       actions: read
     env:
